@@ -43,7 +43,11 @@ LexiLoop网页版：https://jxmnhm.github.io/lexiloop/
 
 点击设置图标⚙️，输入你的API Key（支持OpenAI/Claude/Gemini等，具体视配置而定）。
 
-在输入框中输入你想查询的词汇（例如：“摸鱼”、“中产阶级”、“人工智能”）。
+其中需要注意的是url，注意加上“chat/completions”的小尾巴。
+如果是ds，请填：https://api.deepseek.com/v1/chat/completions
+如果是硅基流动，请填：https://api.siliconflow.cn/v1/chat/completions
+
+在输入框中输入你想查询的词汇，中英文都可以（例如：“cat”、“中产阶级”、“人工智能”）。
 
 选择模式（古典/幽默）。
 
