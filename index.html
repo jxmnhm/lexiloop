@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LexiLoop: Dual Mode</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        .interactive-word {
+            cursor: pointer;
+            transition: all 0.2s;
+            border-bottom: 1px dashed #94a3b8;
+            position: relative;
+            display: inline-block;
+        }
+        .interactive-word:hover {
+            color: #d946ef;
+            border-bottom: 1px solid #d946ef;
+            transform: scale(1.05);
+        }
+        
+        .loader {
+            border: 3px solid #f3f3f3;
+            border-radius: 50%;
+            border-top: 3px solid #d946ef;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        @keyframes wave {
+            0%, 100% { height: 4px; }
+            50% { height: 16px; }
+        }
+        .audio-wave-bar {
+            width: 3px;
+            background: #ec4899;
+            animation: wave 1s ease-in-out infinite;
+            border-radius: 2px;
+        }
+        .audio-wave-bar:nth-child(2) { animation-delay: 0.1s; }
+        .audio-wave-bar:nth-child(3) { animation-delay: 0.2s; }
+        .audio-wave-bar:nth-child(4) { animation-delay: 0.3s; }
+        
+        .playing .audio-wave-bar { display: block; }
+        .stopped .audio-wave-bar { display: none; }
+        
+        .cache-hit-anim { animation: flash 0.5s ease-out forwards; }
+        @keyframes flash { 0% { opacity: 0; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1.2); } 100% { opacity: 0; transform: scale(1); } }
+        
+        /* Mode Switch Animation */
+        .mode-transition { transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 h-screen flex flex-col overflow-hidden font-sans selection:bg-pink-100">
+
+    <div class="absolute top-4 right-4 z-50 flex gap-2">
+        <div id="cacheIndicator" class="hidden items-center justify-center px-3 py-2 bg-green-100 text-green-700 text-xs font-bold rounded-full shadow-sm border border-green-200">
+            ⚡️ Cached
+        </div>
+        <button onclick="toggleSettings()" class="p-2 text-slate-400 hover:text-slate-800 transition bg-white/50 rounded-full hover:bg-white shadow-sm">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+        </button>
+    </div>
+
+    <div id="settingsPanel" class="fixed inset-0 bg-white/95 backdrop-blur-md z-40 hidden flex items-center justify-center transition-opacity duration-300">
+        <div class="bg-white p-8 rounded-2xl shadow-2xl w-full max-w-md border border-slate-100">
+            <h2 class="text-xl font-serif italic mb-6 text-slate-800">Configuration</h2>
+            <div class="space-y-4 mb-6">
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">LLM API Endpoint</label>
+                    <input type="text" id="apiUrl" class="w-full p-2 bg-slate-50 border rounded text-xs font-mono" value="https://api.openai.com/v1/chat/completions">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">LLM API Key</label>
+                    <input type="password" id="apiKey" class="w-full p-2 bg-slate-50 border rounded text-xs font-mono" placeholder="sk-...">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">LLM Model</label>
+                    <input type="text" id="modelName" class="w-full p-2 bg-slate-50 border rounded text-xs font-mono" value="gpt-4o-mini">
+                </div>
+            </div>
+            <div class="flex gap-3 pt-2">
+                <button onclick="clearCache()" class="flex-1 bg-red-50 text-red-500 p-3 rounded-lg hover:bg-red-100 text-sm">Clear Cache</button>
+                <button onclick="toggleSettings()" class="flex-[2] bg-slate-900 text-white p-3 rounded-lg hover:bg-slate-800 font-medium">Save & Return</button>
+            </div>
+        </div>
+    </div>
+
+    <main class="flex-1 flex flex-col items-center justify-center p-6 w-full max-w-3xl mx-auto transition-all duration-500" id="mainContainer">
+        
+        <div class="mb-8 text-center flex flex-col items-center">
+            <h1 class="text-4xl font-serif italic text-slate-800 mb-6 cursor-default">Lexi<span class="font-bold not-italic text-pink-500">Loop</span></h1>
+            
+            <div class="bg-slate-200 p-1 rounded-full flex relative shadow-inner">
+                <div id="modeHighlight" class="absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] bg-white rounded-full shadow-sm transition-all duration-300 ease-out"></div>
+                <button onclick="setMode('classic')" class="relative z-10 px-6 py-1.5 text-xs font-bold uppercase tracking-wider transition-colors duration-300 text-slate-400 hover:text-slate-600" id="btn-classic">
+                    🏛️ Classic
+                </button>
+                <button onclick="setMode('humorous')" class="relative z-10 px-6 py-1.5 text-xs font-bold uppercase tracking-wider transition-colors duration-300 text-slate-800" id="btn-humorous">
+                    🎭 Humorous
+                </button>
+            </div>
+        </div>
+
+        <div class="w-full relative group max-w-xl flex items-center gap-4">
+            <input type="text" id="mainInput" 
+                class="w-full text-4xl md:text-5xl font-serif text-center bg-transparent border-b-2 border-slate-200 focus:border-slate-800 outline-none py-4 placeholder-slate-200 transition-all duration-300 text-slate-800"
+                placeholder="Type a word..." 
+                onkeydown="if(event.key === 'Enter') startSearch(this.value)"
+                autocomplete="off">
+            <div class="absolute -right-4 top-1/2 transform -translate-y-1/2 translate-x-full text-slate-300 text-sm hidden lg:block opacity-0 group-hover:opacity-100 transition duration-500">
+                 ↵ Enter
+            </div>
+        </div>
+
+        <div id="levelControl" class="w-full max-w-xs mt-10 opacity-0 transition-opacity duration-500 flex flex-col items-center space-y-3">
+            <div class="flex justify-between w-full text-[10px] text-slate-400 font-bold uppercase tracking-widest transition-all duration-300" id="levelLabels">
+                </div>
+            <input type="range" id="complexity" min="1" max="4" value="2" class="w-full h-1 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-pink-500">
+        </div>
+
+        <div id="resultArea" class="mt-10 w-full text-left opacity-0 transition-all duration-500 transform translate-y-4 relative">
+            
+            <div id="audioControls" class="absolute -top-12 right-0 hidden">
+                <button onclick="toggleSpeech()" class="flex items-center gap-2 px-4 py-2 bg-white rounded-full shadow-sm border border-slate-200 hover:border-pink-300 hover:text-pink-500 transition text-slate-500 group">
+                    <div id="audioIcon">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
+                    </div>
+                    <div id="audioWave" class="hidden flex items-center gap-1 h-4 stopped">
+                        <div class="audio-wave-bar h-2"></div>
+                        <div class="audio-wave-bar h-4"></div>
+                        <div class="audio-wave-bar h-3"></div>
+                        <div class="audio-wave-bar h-2"></div>
+                    </div>
+                    <span class="text-xs font-medium uppercase tracking-wider" id="audioLabel">Listen</span>
+                </button>
+            </div>
+
+            <div class="bg-white p-8 md:p-12 rounded-3xl shadow-xl border border-slate-100 relative overflow-hidden min-h-[200px] flex flex-col justify-center">
+                <div id="loader" class="hidden absolute top-6 right-6"><div class="loader"></div></div>
+                <div id="breadcrumbs" class="flex flex-wrap gap-2 mb-8 text-xs font-medium text-slate-400 uppercase tracking-wide"></div>
+                <div id="definitionText" class="text-xl md:text-3xl leading-relaxed font-serif text-slate-700"></div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // --- STATE ---
+        let historyStack = [];
+        let currentRawText = "";
+        let currentMode = "humorous"; // 'classic' or 'humorous'
+        const synth = window.speechSynthesis;
+
+        // --- CONFIG & CACHE ---
+        const CACHE_PREFIX = "lexiloop_v2_"; // Changed version for safety
+
+        function getConfig() {
+            return {
+                url: document.getElementById('apiUrl').value.trim(),
+                key: document.getElementById('apiKey').value.trim(),
+                model: document.getElementById('modelName').value.trim(),
+                level: document.getElementById('complexity').value,
+                mode: currentMode
+            };
+        }
+
+        function toggleSettings() { document.getElementById('settingsPanel').classList.toggle('hidden'); }
+
+        // Cache key includes MODE now to avoid conflicts
+        function getCacheKey(word, mode, level) { 
+            return `${CACHE_PREFIX}${mode}_${level}_${word.toLowerCase().trim()}`; 
+        }
+        function saveToCache(word, mode, level, content) { 
+            try { localStorage.setItem(getCacheKey(word, mode, level), content); } catch (e) {} 
+        }
+        function getFromCache(word, mode, level) { 
+            return localStorage.getItem(getCacheKey(word, mode, level)); 
+        }
+        
+        function clearCache() {
+            if(confirm("Clear all saved definitions?")) {
+                Object.keys(localStorage).forEach(k => k.startsWith(CACHE_PREFIX) && localStorage.removeItem(k));
+                alert("Cache cleared!");
+                toggleSettings();
+            }
+        }
+        function showCacheIndicator(show) {
+            const el = document.getElementById('cacheIndicator');
+            show ? (el.classList.remove('hidden'), el.classList.add('flex', 'cache-hit-anim'), setTimeout(() => el.classList.remove('cache-hit-anim'), 500)) : (el.classList.add('hidden'), el.classList.remove('flex'));
+        }
+
+        // --- MODE LOGIC ---
+        function setMode(mode) {
+            currentMode = mode;
+            const highlight = document.getElementById('modeHighlight');
+            const btnClassic = document.getElementById('btn-classic');
+            const btnHumorous = document.getElementById('btn-humorous');
+            const labels = document.getElementById('levelLabels');
+
+            if (mode === 'classic') {
+                highlight.style.transform = 'translateX(0)';
+                btnClassic.classList.replace('text-slate-400', 'text-slate-800');
+                btnHumorous.classList.replace('text-slate-800', 'text-slate-400');
+                labels.innerHTML = `<span>Beginner</span><span>Medium</span><span>Advanced</span><span>Scholar</span>`;
+            } else {
+                highlight.style.transform = 'translateX(100%)';
+                btnHumorous.classList.replace('text-slate-400', 'text-slate-800');
+                btnClassic.classList.replace('text-slate-800', 'text-slate-400');
+                labels.innerHTML = `<span>5yo</span><span>Sassy</span><span>Witty</span><span>Nerd</span>`;
+            }
+
+            // If we are already viewing a word, maybe refresh? 
+            // For now let's just update UI. User needs to search again or move slider to see effect.
+        }
+
+        // Initialize Mode UI
+        setMode('humorous'); 
+
+        // --- NATIVE SPEECH LOGIC ---
+        function toggleSpeech() {
+            if (synth.speaking) {
+                synth.cancel(); 
+                updateAudioUI(false);
+                return;
+            }
+            if (currentRawText !== "") {
+                const utterance = new SpeechSynthesisUtterance(currentRawText);
+                const voices = synth.getVoices();
+                const preferredVoice = voices.find(v => v.name.includes('Google US English')) || 
+                                     voices.find(v => v.name.includes('Samantha')) ||
+                                     voices.find(v => v.lang.includes('en'));
+                if (preferredVoice) utterance.voice = preferredVoice;
+                utterance.rate = 0.9; 
+                utterance.onstart = () => updateAudioUI(true);
+                utterance.onend = () => updateAudioUI(false);
+                utterance.onerror = () => updateAudioUI(false);
+                synth.speak(utterance);
+            }
+        }
+
+        function updateAudioUI(playing) {
+            const wave = document.getElementById('audioWave');
+            const icon = document.getElementById('audioIcon');
+            const label = document.getElementById('audioLabel');
+            if (playing) {
+                icon.classList.add('hidden');
+                wave.classList.remove('hidden');
+                wave.classList.add('playing');
+                label.innerText = "Stop";
+            } else {
+                icon.classList.remove('hidden');
+                wave.classList.remove('hidden');
+                wave.classList.remove('playing');
+                wave.classList.add('hidden');
+                label.innerText = "Listen";
+            }
+        }
+        window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
+
+        // --- MAIN SEARCH LOGIC ---
+        async function startSearch(word) {
+            if(!word) return;
+            synth.cancel();
+            updateAudioUI(false);
+
+            document.getElementById('levelControl').classList.remove('opacity-0');
+            document.getElementById('resultArea').classList.remove('opacity-0', 'translate-y-4');
+            document.getElementById('audioControls').classList.add('hidden'); 
+            document.getElementById('mainInput').placeholder = word; 
+            document.getElementById('mainInput').value = "";
+
+            await fetchDefinition(word);
+        }
+
+        async function fetchDefinition(word) {
+            const config = getConfig();
+            const loader = document.getElementById('loader');
+            const defArea = document.getElementById('definitionText');
+            
+            if (historyStack.length === 0 || historyStack[historyStack.length - 1] !== word) {
+                historyStack.push(word);
+                updateBreadcrumbs();
+            }
+
+            const cachedContent = getFromCache(word, config.mode, config.level);
+            if (cachedContent) {
+                currentRawText = cachedContent;
+                renderInteractiveText(cachedContent);
+                showCacheIndicator(true);
+                document.getElementById('audioControls').classList.remove('hidden');
+                return;
+            }
+
+            if (!config.key) {
+                alert("Please set your LLM API Key in settings.");
+                toggleSettings();
+                return;
+            }
+
+            showCacheIndicator(false);
+            loader.classList.remove('hidden');
+            
+            // --- DUAL MODE PROMPT LOGIC ---
+            let systemPrompt = "";
+            let levelInstruction = "";
+
+            if (config.mode === 'classic') {
+                // CLASSIC MODE
+                systemPrompt = "You are a precise, high-quality dictionary. Your goal is to define words clearly and accurately so the user can understand them immediately.";
+                switch(config.level) {
+                    case '1': levelInstruction = "Explain simply for a beginner (A1 level). Use very basic vocabulary. Keep it short."; break;
+                    case '2': levelInstruction = "Explain clearly for an intermediate learner (B1 level). Use standard daily English."; break;
+                    case '3': levelInstruction = "Provide a standard, formal dictionary definition (C1 level). Be precise."; break;
+                    case '4': levelInstruction = "Provide an encyclopedic definition, including etymology or technical context if applicable."; break;
+                }
+            } else {
+                // HUMOROUS MODE
+                systemPrompt = "You are LexiLoop, a dictionary with a personality. Define simply so user clicks words. You MUST be entertaining.";
+                switch(config.level) {
+                    case '1': levelInstruction = "Explain like I'm 5. Funny, cute, emojis. Short."; break;
+                    case '2': levelInstruction = "Simple English (A2). Sassy, slightly sarcastic roast. Short."; break;
+                    case '3': levelInstruction = "Standard definition but witty and entertaining."; break;
+                    case '4': levelInstruction = "Intellectually humorous. Academic but ironic."; break;
+                }
+            }
+
+            const userPrompt = `Define: "${word}". ${levelInstruction} Do not use the word "${word}" in definition text.`;
+
+            try {
+                const response = await fetch(config.url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${config.key}` },
+                    body: JSON.stringify({
+                        model: config.model,
+                        messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }],
+                        temperature: config.mode === 'humorous' ? 0.8 : 0.3 // Classic mode needs lower temp for stability
+                    })
+                });
+
+                if (!response.ok) throw new Error(`API Error (${response.status})`);
+                const data = await response.json();
+                if (data.error) throw new Error(data.error.message);
+                
+                const content = data.choices[0].message.content;
+                currentRawText = content;
+                saveToCache(word, config.mode, config.level, content);
+                renderInteractiveText(content);
+                document.getElementById('audioControls').classList.remove('hidden');
+
+            } catch (error) {
+                defArea.innerHTML = `<div class="text-red-500">Error: ${error.message}</div>`;
+                historyStack.pop();
+                updateBreadcrumbs();
+            } finally {
+                loader.classList.add('hidden');
+            }
+        }
+
+        function renderInteractiveText(text) {
+            const container = document.getElementById('definitionText');
+            container.innerHTML = ''; 
+            const tokens = text.split(/([a-zA-Z0-9'-]+)/g);
+            tokens.forEach(token => {
+                if (!token) return;
+                if (/[a-zA-Z0-9]/.test(token)) {
+                    const span = document.createElement('span');
+                    span.textContent = token;
+                    span.className = 'interactive-word';
+                    span.onclick = () => startSearch(token);
+                    container.appendChild(span);
+                } else {
+                    container.appendChild(document.createTextNode(token));
+                }
+            });
+        }
+
+        function updateBreadcrumbs() {
+            const container = document.getElementById('breadcrumbs');
+            container.innerHTML = '';
+            historyStack.forEach((item, index) => {
+                const span = document.createElement('span');
+                span.textContent = item;
+                span.className = index === historyStack.length - 1 ? "text-slate-800 border-b-2 border-pink-400 pb-0.5" : "cursor-pointer hover:text-pink-500 transition";
+                if (index !== historyStack.length - 1) span.onclick = () => { historyStack = historyStack.slice(0, index + 1); startSearch(item); };
+                container.appendChild(span);
+                if (index < historyStack.length - 1) {
+                    const sep = document.createElement('span');
+                    sep.innerHTML = " &rarr; ";
+                    sep.className = "text-slate-300 mx-1";
+                    container.appendChild(sep);
+                }
+            });
+        }
+    </script>
+</body>
+</html>
